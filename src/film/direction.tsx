@@ -788,8 +788,8 @@ export function camAt(s: Scene, t: number): Cam {
   const e = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
   const blend = lerp(p, e, 0.8);
   // subtle handheld drift so the frame is never perfectly static
-  const dx = Math.sin(t * 0.37) * 4 + Math.sin(t * 0.91 + 1) * 1.5;
+  const dx = Math.sin(t * 0.37) * 7 + Math.sin(t * 0.91 + 1) * 2;
   const dy = Math.sin(t * 0.29 + 2) * 3 + Math.sin(t * 0.77) * 1;
-  const dz = 1 + Math.sin(t * 0.23) * 0.004;
+  const dz = 1 + Math.sin(t * 0.23) * 0.007;
   return { x: lerp(sh.from.x, sh.to.x, blend) + dx, y: lerp(sh.from.y, sh.to.y, blend) + dy, z: lerp(sh.from.z, sh.to.z, blend) * dz };
 }
