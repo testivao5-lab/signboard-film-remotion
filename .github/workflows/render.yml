@@ -118,8 +118,10 @@ jobs:
           ls -la chunks
           for f in $(ls chunks/chunk-*.mp4 | sort); do echo "file '$PWD/$f'" >> list.txt; done
           mkdir -p out
-          ffmpeg -y -f concat -safe 0 -i list.txt -i public/narration.wav \
-            -map 0:v:0 -map 1:a:0 -c:v copy -c:a aac -b:a 192k -movflags +faststart out/bortta-sundor-namta-koi.mp4
+          # narration (master clock) + very quiet foley/ambience bed (public/sfx.mp3, already mixed low)
+          ffmpeg -y -f concat -safe 0 -i list.txt -i public/narration.wav -i public/sfx.mp3 \
+            -filter_complex "[1:a][2:a]amix=inputs=2:duration=first:normalize=0:dropout_transition=0[a]" \
+            -map 0:v:0 -map "[a]" -c:v copy -c:a aac -b:a 192k -movflags +faststart out/bortta-sundor-namta-koi.mp4
           ffprobe -v error -show_entries format=duration -of default=nw=1 out/bortta-sundor-namta-koi.mp4
       - uses: actions/upload-artifact@v4
         with:

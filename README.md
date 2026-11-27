@@ -29,3 +29,10 @@ Lip-sync: শুধু quoted dialogue-তে, শুধু যে চরিত�
 - কে কখন কোথায়/কী করছে: `src/film/direction.tsx`
 - চরিত্র rig: `src/art/Person.tsx`; সাইনবোর্ড: `src/art/Board.tsx`
 - লোকেশন: `src/art/Lane.tsx`, `src/art/Interiors.tsx`
+
+## v2 — audit & upgrade notes
+- **Sync audit**: `src/data/lines.json` re-checked against the real narration waveform (speech-time per letter, pause structure). Clearly impossible lines (e.g. 43 letters in 0.8 s) were re-aligned with a prior-anchored DP (lines 19-20, 59-60, 90-91, 97-98, 143-145, 150-151).
+- **Life layer** (`src/art/Person.tsx`): weight shifts, breathing, irregular blinks + eye saccades, fidgets (scratch / chin / shoulder), walk bob + lean + arm swing, pose-to-pose blending with overshoot between actions, animated turns and sit/stand, mood reactions (surprise recoil, slump, tension).
+- **Conversation layer** (`peopleAt` in `src/film/direction.tsx`): speaker faces listener, listener looks at / faces the speaker, nods, glances away; speech-energy driven hand beats.
+- **Opening**: Jalal now walks in, looks around the lane, then settles at the board (no frozen start). Passers-by, dust, fireflies, light shafts, handheld camera drift.
+- **SFX** (`tools/build_sfx.ts` → `public/sfx.mp3`): footsteps, brush, cloth, paper, books, sit, rickshaw bell, ducks, crickets, murmur… all derived from the animation timeline and kept ≈ -22 dBFS peak. Rebuild: `npx tsx tools/build_sfx.ts && python3 tools/encode_sfx.py`.

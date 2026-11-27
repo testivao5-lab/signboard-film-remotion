@@ -1,5 +1,5 @@
 import React from 'react';
-import { clamp, loud, rnd, V2 } from '../lib';
+import { clamp, lerp, loud, prog, rnd, smooth, V2 } from '../lib';
 
 export type Mood = 'neutral' | 'happy' | 'sad' | 'surprised' | 'confused' | 'thinking' | 'annoyed' | 'warm';
 export type Act =
@@ -25,6 +25,15 @@ export type PersonState = {
   sitting?: boolean; // sitting on a low stool
   opacity?: number;
   hold?: 'brush' | 'cloth' | 'books' | 'phone' | 'paper' | null;
+  // life-layer inputs (computed in direction.tsx)
+  fx?: number; // continuous facing (-1..1) so turns animate
+  listen?: number; // 0..1 how much this person is listening to a speaker
+  sitT?: number; // 0..1 sit transition
+  moodAge?: number; // seconds since the mood last changed
+  actAge?: number; // seconds since the action last changed
+  prevAct?: Act; // previous action (for blending)
+  beat?: number; // smoothed speech energy 0..1
+  nod?: number; // -1..1 head-nod impulse
 };
 
 type Style = {
@@ -93,69 +102,133 @@ export const Person: React.FC<PersonState> = (p) => {
   const act = p.act;
 
   // ----- arm targets (local coords, facing +x)
-  const SA: V2 = { x: sx * 0.62, y: SH + 8 + breathe * 0.3 };
+const SA: V2 = { x: sx * 0.62, y: SH + 8 + breathe * 0.3 };
   const SB: V2 = { x: -sx * 0.62, y: SH + 8 + breathe * 0.3 };
   const w2l = (v: V2): V2 => ({ x: ((v.x - p.x) / p.s) * p.face, y: (v.y - p.y) / p.s });
   const aimL = p.aim ? w2l(p.aim) : null;
-  let A: V2 = { x: sx + 14 + sway, y: SH + 112 };
-  let B: V2 = { x: -sx - 14 - sway, y: SH + 110 };
-  let brushRot = -20;
+  // ----- life layer: deterministic, restrained, state-aware ---------------------------
+  const mood0 = p.mood;
+  const kidK = p.outfit === 'kid1' || p.outfit === 'kid2' ? 1 : 0;
+  const seed = st.blink * 7.31 + sx * 0.13;
+  const idleAmt = 1 - walkAmp;
+  const moodAge = p.moodAge ?? 9;
+  const actAge = p.actAge ?? 9;
+  const sitT = smooth(p.sitT ?? (p.sitting ? 1 : 0));
+  const listen = p.listen ?? 0;
+  const bt = clamp(p.beat ?? p.talk);
+  // weight shift: slow transfer from one hip to the other every few seconds
+  const shiftSeg = (5.2 + (seed % 1) * 2) * (kidK ? 0.55 : 1);
+  const sk = Math.floor((t + seed * 2) / shiftSeg);
+  const sf = (t + seed * 2) / shiftSeg - sk;
+  const sv = (k: number) => (rnd(k * 1.7 + seed) - 0.5) * 2;
+  const shift = lerp(sv(sk), sv(sk + 1), smooth((sf - 0.78) / 0.22)) * idleAmt * (1 - sitT * 0.7) * (1 + kidK * 0.4);
+  // fidget: occasional self-touch (scratch head / rub chin / touch shoulder)
+  const fidP = 10 + (seed % 1) * 5;
+  const fk = Math.floor((t + seed * 3) / fidP);
+  const ft = t + seed * 3 - fk * fidP - 3 - rnd(fk + seed) * 3;
+  const fid = ft >= 0 && ft < 2 ? Math.pow(Math.sin((ft / 2) * Math.PI), 0.6) : 0;
+  const fidKind = Math.floor(rnd(fk * 5.3 + seed) * 3);
+  // mood reactions
+  const pop = moodAge < 0.7 ? Math.sin(clamp(moodAge / 0.7) * Math.PI) : 0;
+  const mk = smooth(prog(moodAge, 0, 1.2));
+
+  const armPose = (a: Act): { A: V2; B: V2; rot: number } => {
+    let A: V2 = { x: sx + 14 + sway + shift * 3, y: SH + 112 + breathe * 0.5 };
+    let B: V2 = { x: -sx - 14 - sway + shift * 3, y: SH + 110 + breathe * 0.5 };
+    let rot = -20;
+    const w = Math.sin(t * 5.2);
+    if (a === 'idle' && !p.hold) {
+      const swg = Math.sin(p.phase) * 30 * walkAmp;
+      A = { x: A.x - swg, y: A.y - 5 * walkAmp };
+      B = { x: B.x + swg, y: B.y - 5 * walkAmp };
+    }
+    if (a === 'hold-brush') { A = { x: sx + 30, y: -196 + sway + breathe * 0.4 }; rot = -62; }
+    if (a === 'brush') {
+      rot = -14;
+      const tip = aimL ?? { x: 130, y: -250 };
+      const sx2 = tip.x + Math.sin(t * 3.1) * 20 + Math.sin(t * 7.3) * 4;
+      const sy2 = tip.y + Math.sin(t * 2.2 + 1) * 8;
+      A = { x: sx2 - 58 * Math.cos(-0.24), y: sy2 - 58 * Math.sin(-0.24) };
+      B = { x: 38, y: -204 + Math.sin(t * 1.1) * 3 };
+    }
+    if (a === 'point') {
+      const tg = aimL ?? { x: 180, y: -270 };
+      const d = Math.hypot(tg.x - SA.x, tg.y - SA.y) || 1;
+      A = { x: SA.x + ((tg.x - SA.x) / d) * 118, y: SA.y + ((tg.y - SA.y) / d) * 118 + Math.sin(t * 2.4) * 2 };
+    }
+    if (a === 'paper') { A = { x: 98, y: -214 + Math.sin(t * 1.4) * 2 }; B = { x: -8, y: -206 + Math.sin(t * 1.1) * 2 }; }
+    if (a === 'books') { A = { x: sx + 32, y: -176 + breathe * 0.4 }; B = { x: 14, y: -168 + breathe * 0.4 }; }
+    if (a === 'present') { A = { x: 132, y: -218 + Math.sin(t * 2) * 4 }; B = { x: B.x + 6, y: B.y - 8 }; }
+    if (a === 'chin') { A = { x: 26 + Math.sin(t * 1.7) * 2, y: -262 }; B = { x: -2, y: -196 }; }
+    if (a === 'wipe') { A = aimL ? { x: aimL.x + w * 26, y: aimL.y + Math.cos(t * 5.2) * 6 } : { x: 78 + w * 30, y: -176 + Math.cos(t * 5.2) * 3 }; B = { x: B.x + 12, y: B.y - 12 }; }
+    if (a === 'hip') { A = { x: sx + 22, y: -162 }; B = { x: -sx - 22, y: -162 }; }
+    if (a === 'wave') { A = { x: 92, y: -338 + Math.sin(t * 7) * 14 }; }
+    if (a === 'phone') { A = { x: 52, y: -238 }; B = { x: -sx - 14, y: SH + 112 }; }
+    if (a === 'ruler') {
+      const tg = aimL ?? { x: 140, y: -230 };
+      A = { x: tg.x - 40, y: tg.y }; B = { x: tg.x + 50, y: tg.y + 2 };
+    }
+    if (a === 'clasp') { A = { x: 36 + Math.sin(t * 0.9) * 3, y: -190 + breathe * 0.4 }; B = { x: 10, y: -190 + breathe * 0.4 }; }
+    if (a === 'rest') { A = { x: 52, y: -168 }; B = { x: -52, y: -168 }; }
+    if (p.hold === 'phone' && a === 'idle') { A = { x: 46, y: -192 }; }
+    return { A, B, rot };
+  };
+
   let heldA: 'brush' | 'ruler' | 'phone' | 'cloth' | 'books' | null = p.hold === 'brush' ? 'brush' : p.hold === 'cloth' ? 'cloth' : p.hold === 'phone' ? 'phone' : null;
   let paper = false;
   let books = p.hold === 'books';
-  const w = Math.sin(t * 5.2);
-  if (act === 'hold-brush') { A = { x: sx + 30, y: -196 + sway }; heldA = 'brush'; brushRot = -62; }
-  if (act === 'brush') {
-    heldA = 'brush';
-    brushRot = -14;
-    const tip = aimL ?? { x: 130, y: -250 };
-    const sx2 = tip.x + Math.sin(t * 3.1) * 20 + Math.sin(t * 7.3) * 4;
-    const sy2 = tip.y + Math.sin(t * 2.2 + 1) * 8;
-    A = { x: sx2 - 58 * Math.cos(-0.24), y: sy2 - 58 * Math.sin(-0.24) };
-    B = { x: 38, y: -204 + Math.sin(t * 1.1) * 3 };
+  if (act === 'hold-brush' || act === 'brush') heldA = 'brush';
+  if (act === 'wipe' || act === 'cloth') heldA = 'cloth';
+  if (act === 'phone') heldA = 'phone';
+  if (act === 'paper') paper = true;
+  if (act === 'books') books = true;
+
+  // pose-to-pose with follow-through: blend from previous action into the new one
+  const cur = armPose(act);
+  const prevPose = p.prevAct && p.prevAct !== act && actAge < 0.8 ? armPose(p.prevAct) : null;
+  const eb = (() => { const x = clamp(actAge / 0.5) - 1; return 1 + 2.1 * x * x * x + 1.1 * x * x; })();
+  const mixV = (a: V2, b: V2, e: number): V2 => ({ x: lerp(a.x, b.x, e), y: lerp(a.y, b.y, e) });
+  let A: V2 = prevPose ? mixV(prevPose.A, cur.A, eb) : cur.A;
+  let B: V2 = prevPose ? mixV(prevPose.B, cur.B, eb) : cur.B;
+  const brushRot = prevPose ? lerp(prevPose.rot, cur.rot, clamp(eb)) : cur.rot;
+
+  // fidget gestures (only when the hands are free and nobody is talking)
+  const canFid = (act === 'idle' || act === 'clasp' || act === 'rest') && !p.hold && p.talk < 0.05 && walkAmp < 0.05;
+  if (canFid && fid > 0.01) {
+    const tgt = fidKind === 0 ? { x: -6 + Math.sin(t * 11) * 5, y: -338 } : fidKind === 1 ? { x: 28, y: -266 + Math.sin(t * 9) * 2 } : { x: -sx * 0.3, y: SH + 6 };
+    A = mixV(A, tgt, fid);
   }
-  if (act === 'point') {
-    const tg = aimL ?? { x: 180, y: -270 };
-    const d = Math.hypot(tg.x - SA.x, tg.y - SA.y) || 1;
-    A = { x: SA.x + ((tg.x - SA.x) / d) * 118, y: SA.y + ((tg.y - SA.y) / d) * 118 };
+  // speech beats: hands emphasise the speaker's energy (only when the arms are free)
+  if (bt > 0.05 && (act === 'idle' || act === 'clasp' || act === 'rest')) {
+    A = { x: A.x + 26 * bt, y: A.y - 30 * bt + Math.sin(t * 5.3) * 6 * bt };
+    const expr = p.outfit === 'tania' || p.outfit === 'nabil' || kidK || p.outfit === 'woman' ? 1 : 0.35;
+    const bb = Math.max(0, Math.sin(t * 3.3 + seed)) * bt * expr;
+    B = { x: B.x + 24 * bb, y: B.y - 34 * bb };
   }
-  if (act === 'paper') { A = { x: 98, y: -214 + Math.sin(t * 1.4) * 2 }; B = { x: -8, y: -206 }; paper = true; }
-  if (act === 'books') { A = { x: sx + 32, y: -176 }; B = { x: 14, y: -168 }; books = true; }
-  if (act === 'present') { A = { x: 132, y: -218 + Math.sin(t * 2) * 4 }; }
-  if (act === 'chin') { A = { x: 26, y: -262 }; B = { x: -2, y: -196 }; }
-  if (act === 'wipe') { A = aimL ? { x: aimL.x + w * 26, y: aimL.y + Math.cos(t * 5.2) * 6 } : { x: 78 + w * 30, y: -176 + Math.cos(t * 5.2) * 3 }; heldA = 'cloth'; }
-  if (act === 'hip') { A = { x: sx + 22, y: -162 }; B = { x: -sx - 22, y: -162 }; }
-  if (act === 'wave') { A = { x: 92, y: -338 + Math.sin(t * 7) * 14 }; }
-  if (act === 'phone') { A = { x: 52, y: -238 }; heldA = 'phone'; B = { x: -sx - 14, y: SH + 112 }; }
-  if (act === 'ruler') {
-    const tg = aimL ?? { x: 140, y: -230 };
-    A = { x: tg.x - 40, y: tg.y }; B = { x: tg.x + 50, y: tg.y + 2 }; heldA = null;
-  }
-  if (act === 'clasp') { A = { x: 36, y: -190 }; B = { x: 10, y: -190 }; }
-  if (act === 'cloth') { heldA = 'cloth'; }
-  if (act === 'rest') { A = { x: 52, y: -168 }; B = { x: -52, y: -168 }; }
-  if (p.hold === 'phone' && act === 'idle') { A = { x: 46, y: -192 }; heldA = 'phone'; }
-  if (p.talk > 0.05 && (act === 'idle' || act === 'clasp')) {
-    A = { x: A.x + 24 * p.talk, y: A.y - 26 * p.talk + Math.sin(t * 6) * 5 * p.talk };
-  }
+  // anger / tension: raised shoulders; sad: slumped
+  const shrug = (mood0 === 'annoyed' ? -4 : mood0 === 'sad' ? 4 * mk : 0) + (mood0 === 'surprised' ? -6 * pop : 0);
+  SA.y += shrug; SB.y += shrug;
   const elA = ik(SA, A, L1, L2, 1);
   const elB = ik(SB, B, L1, L2, -1);
   const hA = limbEnd(SA, A, L1, L2);
   const hB = limbEnd(SB, B, L1, L2);
 
   // ----- legs
-  const sitting = !!p.sitting;
-  const hipY = sitting ? -96 : HIP;
+  const sitting = sitT > 0.5;
+  const bob = -Math.abs(Math.sin(p.phase)) * 5.5 * walkAmp;
+  const hipY = lerp(HIP, -96, sitT) + bob;
   const ph = p.phase;
   const lift = 20 * walkAmp;
   const sw = 34 * walkAmp;
   const footF = (side: number): V2 => {
-    if (sitting) return { x: 62 + side * 4, y: 0 };
     const q = ph + (side > 0 ? 0 : Math.PI);
-    return { x: side * 15 + Math.sin(q) * sw, y: -Math.max(0, Math.cos(q)) * lift };
+    const stand: V2 = { x: side * 15 + Math.sin(q) * sw, y: -Math.max(0, Math.cos(q)) * lift - Math.max(0, shift * -side) * 4 };
+    if (sitT <= 0) return stand;
+    const sit: V2 = { x: 62 + side * 4, y: 0 };
+    return { x: lerp(stand.x, sit.x, sitT), y: lerp(stand.y, sit.y, sitT) };
   };
-  const hipL: V2 = { x: -16, y: hipY };
-  const hipR: V2 = { x: 16, y: hipY };
+  const hipL: V2 = { x: -16 + shift * 6, y: hipY };
+  const hipR: V2 = { x: 16 + shift * 6, y: hipY };
   const fl = footF(-1);
   const fr = footF(1);
   const legLen = sitting ? 100 : 78;
@@ -170,8 +243,14 @@ export const Person: React.FC<PersonState> = (p) => {
   const kR = kneeFwd(knR, hipR, fr);
   const kidLegs = p.outfit === 'kid1' || p.outfit === 'kid2';
 
-  const blinkPhase = (t + st.blink * 1.9) % 3.9;
-  const blink = blinkPhase > 3.75 ? 0.1 : 1;
+  // natural blink: irregular spacing, eyelids close/open over ~0.16s, occasional double-blink
+  const bcyc = 3.2 + (seed % 1) * 1.2;
+  const bk = Math.floor((t + seed) / bcyc);
+  const bl = t + seed - bk * bcyc;
+  const bAt = 0.4 + (bcyc - 1.1) * rnd(bk * 3.7 + seed);
+  const bcl = (d: number) => (d >= 0 && d < 0.17 ? Math.sin((d / 0.17) * Math.PI) : 0);
+  const blinkC = Math.max(bcl(bl - bAt), rnd(bk + 9 + seed) > 0.78 ? bcl(bl - bAt - 0.3) : 0, mood0 === 'sad' ? 0.18 : 0);
+  const blink = 1 - 0.9 * blinkC;
   const look = p.look ?? null;
   let ex = 5;
   let ey = 0;
@@ -184,13 +263,29 @@ export const Person: React.FC<PersonState> = (p) => {
     tilt = clamp(hx / 600, -0.6, 0.6) * 5 + clamp(hy / 300, -1, 1) * 2;
   }
   const m = p.mood;
-  if (m === 'sad') { ey += 2.5; tilt += 4; }
-  if (m === 'thinking') { ey -= 2; tilt -= 3; }
+  // small eye saccades so the gaze is never frozen
+  const sacT = t * 0.9 + seed;
+  const sacK = Math.floor(sacT);
+  const sacF = smooth((sacT - sacK) / 0.14);
+  ex += (lerp(rnd(sacK * 2.1 + seed), rnd((sacK + 1) * 2.1 + seed), 0) * 0 + lerp(rnd((sacK - 1) * 2.1 + seed), rnd(sacK * 2.1 + seed), sacF) - 0.5) * 2.4;
+  ey += (lerp(rnd((sacK - 1) * 3.3 + seed), rnd(sacK * 3.3 + seed), sacF) - 0.5) * 1.6;
+  if (m === 'sad') { ey += 2.5; tilt += 4 * mk; }
+  if (m === 'thinking') { ey -= 2; tilt -= 3 * mk; }
+  if (m === 'confused') tilt += 3 * mk;
+  if (m === 'warm' || m === 'happy') tilt += 1.5 * mk;
+  const nodV = p.nod ?? 0;
+  tilt += shift * 1.4 + Math.sin(t * 0.7 + seed) * 1.0 + nodV * 3 + listen * 2.2 + (p.talk > 0.05 ? Math.sin(t * 3.1 + seed) * 2.2 * bt : 0);
   const talk = clamp(p.talk, 0, 1);
   const tf = 0.35 + 0.65 * Math.abs(Math.sin(t * 13.7 + st.blink));
   const mouthOpen = talk > 0.04 ? clamp(talk * 1.25 * tf, 0, 1) : 0;
   const hs = st.head;
-  const headY = -304 + breathe * 0.6 + (m === 'sad' ? 4 : 0);
+  const headY = -304 + breathe * 0.6 + (m === 'sad' ? 5 * mk : 0) + nodV * 6 + bt * 2.5 - (m === 'surprised' ? 4 * pop : 0) + fid * (fidKind === 0 ? 3 : 0);
+  // whole-upper-body offsets: weight shift, bounce, recoil, lean
+  const lean = walkAmp * 3.5 + shift * 1.1 + listen * 1.6 + (m === 'sad' ? 3.2 * mk : 0) + (m === 'annoyed' ? 1.5 * mk : 0) - (m === 'surprised' ? 7 * pop : 0) + bt * 1.2;
+  const bodyX = shift * 5 + (m === 'surprised' ? -6 * pop : 0);
+  const bodyY = bob - (m === 'surprised' ? 10 * pop : m === 'happy' || m === 'warm' ? 3 * pop : 0) - (kidK && p.speed < 20 ? Math.abs(Math.sin(t * 2.6 + seed)) * 2 : 0);
+  const sitOff = 60 * sitT;
+  const breathScale = 1 + 0.012 * Math.sin(t * 2.1 + st.blink * 3) * (m === 'sad' ? 0.7 : 1) + (m === 'annoyed' ? 0.01 : 0);
   const op = p.opacity ?? 1;
   const sleeveLen = st.sleeve === 'long' ? 1 : 0;
   const id = p.outfit;
@@ -209,7 +304,7 @@ export const Person: React.FC<PersonState> = (p) => {
   const browLift = (side: number) => (m === 'surprised' ? -9 : m === 'confused' && side > 0 ? -7 : m === 'thinking' && side > 0 ? -5 : m === 'happy' ? -2 : 0);
 
   return (
-    <g transform={`translate(${p.x} ${p.y}) scale(${p.s * p.face} ${p.s})`} opacity={op}>
+    <g transform={`translate(${p.x} ${p.y}) scale(${p.s * (p.fx ?? p.face)} ${p.s})`} opacity={op}>
       <defs>
         <pattern id={`ck-${id}`} width="18" height="18" patternUnits="userSpaceOnUse">
           <rect width="18" height="18" fill={st.bc} />
@@ -260,9 +355,9 @@ export const Person: React.FC<PersonState> = (p) => {
         <path d={`M${-st.ww - 2} ${HIP - 8} L${st.ww + 2} ${HIP - 8} L${st.ww + 6} -96 L${-st.ww - 6} -96 Z`} fill={st.bc} />
       )}
 
-      <g transform={`translate(0 ${sitting ? 60 : 0})`}>
+      <g transform={`translate(${bodyX} ${sitOff + bodyY}) rotate(${lean} 0 ${lerp(HIP, -96, sitT)})`}>
       {/* torso */}
-      <g transform={`translate(${sway * 0.2} 0)`}>
+      <g transform={`translate(${sway * 0.2} ${SH}) scale(${1 + (breathScale - 1) * 0.5} ${breathScale}) translate(0 ${-SH})`}>
         <path
           d={`M${-sx} ${SH + 6} Q${-sx - 4} ${SH - 6} ${-sx + 14} ${SH - 8} L${sx - 14} ${SH - 8} Q${sx + 4} ${SH - 6} ${sx} ${SH + 6} L${st.ww + 3} ${HIP + 2} Q0 ${HIP + 12} ${-st.ww - 3} ${HIP + 2} Z`}
           fill={st.top}

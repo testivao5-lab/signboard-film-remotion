@@ -1,5 +1,5 @@
 import React from 'react';
-import { Cam, V2, clamp, le, lerp, loud, ls, prog, qe, qs, smooth, DURATION, FPS } from '../lib';
+import { Cam, V2, clamp, le, lerp, loud, ls, prog, qe, qs, rnd, smooth, DURATION, FPS } from '../lib';
 import { Act, Mood, Outfit, PersonState } from '../art/Person';
 import { B1, B2, B3, BoardSpec } from '../art/Board';
 import { BoardState, Tod } from '../art/Lane';
@@ -122,7 +122,31 @@ function pathLen(a: Actor, t: number) {
   return lerp(c.arr[i], c.arr[i + 1], f - i);
 }
 
-export function personAt(a: Actor, t: number): PersonState | null {
+/** most recent change of a discrete channel: when it happened and what it was before */
+function lastChange<F extends keyof AK>(keys: AK[], t: number, f: F, init?: AK[F]): { t: number; prev: AK[F] | undefined } {
+  let cur: AK[F] | undefined = init;
+  let ct = -1e9;
+  let prev: AK[F] | undefined;
+  for (const k of keys) {
+    if (k.t > t) break;
+    const v = k[f];
+    if (v === undefined) continue;
+    if (cur === undefined) { cur = v; continue; }
+    if (v !== cur) { prev = cur; cur = v; ct = k.t; }
+  }
+  return { t: ct, prev };
+}
+
+/** smoothed speech energy (avoids jittery gestures) */
+const beatAt = (t: number) => {
+  let sum = 0;
+  for (let i = 0; i < 6; i++) sum += loud(t - i * 0.05);
+  return clamp((sum / 6) * 1.25);
+};
+
+export type Placed = PersonState & { id: string };
+
+export function personAt(a: Actor, t: number): Placed | null {
   const op = chan(a.keys, t, 'op', 1);
   if (op < 0.02) return null;
   const x = chan(a.keys, t, 'x', 0);
@@ -131,22 +155,97 @@ export function personAt(a: Actor, t: number): PersonState | null {
   const sp = Math.hypot(chan(a.keys, t + dt, 'x', 0) - chan(a.keys, t - dt, 'x', 0), chan(a.keys, t + dt, 'y', 0) - chan(a.keys, t - dt, 'y', 0)) / (2 * dt);
   const aim = step(a.keys, t, 'aim', null);
   const spk = speaking(a.id, t);
+  const face = step(a.keys, t, 'face', 1) as 1 | -1;
+  const fc = lastChange(a.keys, t, 'face');
+  const fx = fc.prev !== undefined ? lerp(fc.prev as number, face, smooth((t - fc.t) / 0.34)) : face;
+  const sc = lastChange(a.keys, t, 'sit', false);
+  const sitNow = step(a.keys, t, 'sit', false) as boolean;
+  const sitT = sc.t > -1e8 ? clamp((t - sc.t) / 0.7) * (sitNow ? 1 : -1) + (sitNow ? 0 : 1) : sitNow ? 1 : 0;
+  const mc = lastChange(a.keys, t, 'mood', 'neutral');
+  const ac = lastChange(a.keys, t, 'act', 'idle');
   return {
+    id: a.id,
     outfit: a.outfit,
     x, y, s: a.s,
-    face: step(a.keys, t, 'face', 1) as 1 | -1,
+    face,
+    fx,
     act: step(a.keys, t, 'act', 'idle') as Act,
+    prevAct: ac.prev as Act | undefined,
+    actAge: t - ac.t,
     mood: step(a.keys, t, 'mood', 'neutral') as Mood,
+    moodAge: t - mc.t,
+    sitT,
     look: step(a.keys, t, 'look', null) as V2 | null,
     aim: typeof aim === 'function' ? aim(t) : (aim as V2 | null),
     hold: step(a.keys, t, 'hold', null) as PersonState['hold'],
-    sitting: step(a.keys, t, 'sit', false) as boolean,
+    sitting: sitNow,
     talk: spk ? clamp(loud(t) * 1.15) : 0,
+    beat: spk ? beatAt(t) : 0,
     speed: sp / a.s,
     phase: pathLen(a, t) / (30 * a.s),
     t,
     opacity: op,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Conversation layer: speakers face listeners, listeners look at / face the
+// speaker, nod, and glance away now and then. Driven only by the speech
+// windows (which are locked to the narration audio) — fully deterministic.
+// ---------------------------------------------------------------------------
+const dialogueWeight = (who: string, t: number) => {
+  let w = 0;
+  for (const [a, b] of RANGES[who] || []) {
+    const v = smooth(prog(t, a - 0.3, a + 0.1)) * (1 - smooth(prog(t, b + 0.7, b + 1.2)));
+    if (v > w) w = v;
+  }
+  return w;
+};
+const NODDER: Record<string, number> = { nabil: 0.7, tania: 0.8, kid1: 0.9, kid2: 0.9, woman: 0.6, man: 0.35, jalal: 0.3 };
+const hash = (str: string) => str.split('').reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 9973, 7);
+
+export function peopleAt(scene: Scene, t: number): Placed[] {
+  const list = scene.actors.map((a) => personAt(a, t)).filter((p): p is Placed => !!p);
+  let sp: Placed | null = null;
+  let W = 0;
+  for (const p of list) {
+    const w = dialogueWeight(p.id, t);
+    if (w > W && p.opacity! > 0.6) { W = w; sp = p; }
+  }
+  if (sp && W > 0.01) {
+    const S = sp;
+    for (const p of list) {
+      if (p.opacity! < 0.6) continue;
+      const still = 1 - smooth(prog(p.speed, 12, 40));
+      const k = W * still;
+      if (k <= 0.001) continue;
+      const others = list.filter((o) => o !== p && o.opacity! > 0.6);
+      const tgt = p === S ? others.sort((m, n) => Math.abs(m.x - p.x) - Math.abs(n.x - p.x))[0] : S;
+      if (!tgt || Math.abs(tgt.x - p.x) > 1100) continue;
+      const want = tgt.x >= p.x ? 1 : -1;
+      const sd = hash(p.id) * 0.37;
+      const base = p.fx ?? p.face;
+      p.fx = lerp(base, want, smooth(k));
+      p.face = p.fx >= 0 ? 1 : -1;
+      // glance away briefly (thinking / remembering / checking surroundings)
+      const per = p === S ? 5.4 : 4.6;
+      const gph = ((t + sd) % per) / per;
+      const glance = gph > 0.86 ? Math.sin(((gph - 0.86) / 0.14) * Math.PI) : 0;
+      const head = { x: tgt.x, y: tgt.y - 290 * tgt.s };
+      const baseLook = p.look ?? { x: p.x + want * 420, y: p.y - 250 * p.s };
+      const aimAt = k * (1 - glance * 0.9);
+      p.look = { x: lerp(baseLook.x, head.x, aimAt), y: lerp(baseLook.y, head.y, aimAt) };
+      if (p !== S) {
+        p.listen = k;
+        const nodP = 2.6 + (hash(p.id) % 7) * 0.2;
+        const nk = Math.floor((t + sd) / nodP);
+        const nf = ((t + sd) - nk * nodP) / 0.5;
+        const nodRate = NODDER[p.outfit] ?? 0.4;
+        if (nf < 1 && nf >= 0 && rnd(nk * 1.3 + sd) < nodRate) p.nod = Math.sin(nf * Math.PI) * k * 0.9;
+      }
+    }
+  }
+  return list;
 }
 
 const mixSpec = (a: BoardSpec, b: BoardSpec, p: number): BoardSpec => ({
@@ -170,8 +269,13 @@ const L1: Scene = {
   state: (t) => ({ board: { mount: 'easel', spec: B1 }, teaOpen: prog(t, ls(0, 1), le(1, -1)), bookOpen: 0 }),
   actors: [
     { id: 'jalal', outfit: 'jalal', s: 0.92, keys: [
-      { t: 0, x: 905, y: 772, face: 1, act: 'hold-brush', mood: 'neutral', look: BOARD_E, hold: 'brush' },
-      { t: ls(1), mood: 'warm' },
+      { t: 0, x: 560, y: 772, face: 1, act: 'idle', mood: 'neutral', look: V(1000, 560), hold: 'brush' },
+      { t: 0.3, x: 905, dur: 8.2 },
+      { t: 2.8, look: V(1450, 640) },
+      { t: 5.2, look: V(1750, 520) },
+      { t: 8.4, look: BOARD_E, act: 'hold-brush' },
+      { t: ls(0, 10.3), act: 'idle', look: V(1000, 800) },
+      { t: ls(1), mood: 'warm', act: 'hold-brush', look: BOARD_E },
       { t: ls(2), act: 'brush', aim: V(990, 610) },
       { t: ls(2, 4.5), act: 'hold-brush', x: 905, y: 772 },
       { t: ls(2, 5), x: 925, dur: 1.4 },
@@ -683,5 +787,9 @@ export function camAt(s: Scene, t: number): Cam {
   const p = clamp((t - sh.a) / Math.max(0.01, sh.b - sh.a));
   const e = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
   const blend = lerp(p, e, 0.8);
-  return { x: lerp(sh.from.x, sh.to.x, blend), y: lerp(sh.from.y, sh.to.y, blend), z: lerp(sh.from.z, sh.to.z, blend) };
+  // subtle handheld drift so the frame is never perfectly static
+  const dx = Math.sin(t * 0.37) * 4 + Math.sin(t * 0.91 + 1) * 1.5;
+  const dy = Math.sin(t * 0.29 + 2) * 3 + Math.sin(t * 0.77) * 1;
+  const dz = 1 + Math.sin(t * 0.23) * 0.004;
+  return { x: lerp(sh.from.x, sh.to.x, blend) + dx, y: lerp(sh.from.y, sh.to.y, blend) + dy, z: lerp(sh.from.z, sh.to.z, blend) * dz };
 }
