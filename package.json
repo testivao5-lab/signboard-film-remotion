@@ -1,0 +1,23 @@
+{
+  "name": "last-hater-signboard",
+  "version": "1.0.0",
+  "private": true,
+  "description": "বোর্ডটা সুন্দর, নামটা কই? — fully code-based 2D animation made with Remotion",
+  "scripts": {
+    "dev": "remotion studio src/index.ts",
+    "still": "remotion still src/index.ts Film",
+    "render": "remotion render src/index.ts Film out/video.mp4",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.547",
+    "@remotion/google-fonts": "4.0.547",
+    "react": "19.2.6",
+    "react-dom": "19.2.6",
+    "remotion": "4.0.547"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.7",
+    "typescript": "5.9.3"
+  }
+}

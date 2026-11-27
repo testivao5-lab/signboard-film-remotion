@@ -1,0 +1,134 @@
+name: Render film (parallel)
+
+# Splits the film into 20 frame-ranges and renders each one on its own GitHub-hosted
+# runner (public repos get up to 20 concurrent jobs), then stitches them together
+# with ffmpeg and muxes the narration audio. The final MP4 is published as a
+# workflow artifact AND as a GitHub Release asset.
+
+on:
+  workflow_dispatch:
+    inputs:
+      subtitles:
+        description: 'Burn Bengali captions into the video?'
+        type: choice
+        default: 'false'
+        options: ['false', 'true']
+      chunks:
+        description: 'Number of parallel render jobs (max 20 on a free plan)'
+        default: '20'
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'public/**'
+      - '.github/workflows/render.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: render-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+      total: ${{ steps.m.outputs.total }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - id: m
+        name: Compute frame ranges
+        env:
+          CHUNKS: ${{ github.event.inputs.chunks || '20' }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const src = fs.readFileSync("src/lib.ts","utf8");
+            const audio = parseFloat(/AUDIO_SEC = ([0-9.]+)/.exec(src)[1]);
+            const tail = parseFloat(/TAIL_SEC = ([0-9.]+)/.exec(src)[1]);
+            const total = Math.ceil((audio + tail) * 30);
+            const n = Math.min(20, Math.max(1, parseInt(process.env.CHUNKS || "20", 10)));
+            const size = Math.ceil(total / n);
+            const include = [];
+            for (let i = 0; i < n; i++) {
+              const a = i * size, b = Math.min(total - 1, (i + 1) * size - 1);
+              if (a <= b) include.push({ idx: String(i).padStart(2, "0"), a, b });
+            }
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, "matrix=" + JSON.stringify({ include }) + "\n");
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, "total=" + total + "\n");
+            console.log(total, "frames in", include.length, "chunks");
+          '
+
+  render:
+    needs: plan
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - name: System libraries for headless Chrome
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libnss3 libdbus-1-3 libatk1.0-0 libxrandr2 libxkbcommon-dev libxfixes3 \
+            libxcomposite1 libxdamage1 libgbm-dev libcups2 libatk-bridge2.0-0 libpango-1.0-0 libcairo2 \
+            fonts-noto-core || true
+          sudo apt-get install -y libasound2t64 || sudo apt-get install -y libasound2
+      - run: npm ci
+      - name: Render frames ${{ matrix.a }}-${{ matrix.b }}
+        run: |
+          mkdir -p out
+          npx remotion render src/index.ts Film out/chunk-${{ matrix.idx }}.mp4 \
+            --frames=${{ matrix.a }}-${{ matrix.b }} \
+            --muted --codec=h264 --crf=17 --pixel-format=yuv420p \
+            --image-format=jpeg --jpeg-quality=95 \
+            --concurrency=100% \
+            --props='{"subtitles": ${{ github.event.inputs.subtitles || 'false' }}}'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chunk-${{ matrix.idx }}
+          path: out/chunk-${{ matrix.idx }}.mp4
+          retention-days: 2
+
+  merge:
+    needs: render
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: chunk-*
+          path: chunks
+          merge-multiple: true
+      - name: Concatenate + mux narration
+        run: |
+          ls -la chunks
+          for f in $(ls chunks/chunk-*.mp4 | sort); do echo "file '$PWD/$f'" >> list.txt; done
+          mkdir -p out
+          ffmpeg -y -f concat -safe 0 -i list.txt -i public/narration.wav \
+            -map 0:v:0 -map 1:a:0 -c:v copy -c:a aac -b:a 192k -movflags +faststart out/bortta-sundor-namta-koi.mp4
+          ffprobe -v error -show_entries format=duration -of default=nw=1 out/bortta-sundor-namta-koi.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: final-video
+          path: out/bortta-sundor-namta-koi.mp4
+          retention-days: 30
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v${{ github.run_number }}"
+          gh release create "$TAG" out/bortta-sundor-namta-koi.mp4 \
+            --title "Film render #${{ github.run_number }}" \
+            --notes "Rendered in parallel from commit ${{ github.sha }}"
