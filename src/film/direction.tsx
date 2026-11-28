@@ -2,8 +2,8 @@ import React from 'react';
 import { Cam, V2, clamp, le, lerp, loud, ls, prog, qe, qs, rnd, smooth, DURATION, FPS } from '../lib';
 import { Act, Mood, Outfit, PersonState } from '../art/Person';
 import { B1, B2, B3, BoardSpec } from '../art/Board';
-import { BoardState, Tod } from '../art/Lane';
-import { WsBoard } from '../art/Interiors';
+import { BoardState, Tod, EASEL_POS, BOARD_SHOP_POS } from '../art/Lane';
+import { WsBoard, WS_EASEL } from '../art/Interiors';
 import { Rickshaw } from '../art/Props';
 
 // ---------------------------------------------------------------------------
@@ -801,5 +801,45 @@ export function camAt(s: Scene, t: number): Cam {
   const dx = Math.sin(t * 0.37) * 7 + Math.sin(t * 0.91 + 1) * 2;
   const dy = Math.sin(t * 0.29 + 2) * 3 + Math.sin(t * 0.77) * 1;
   const dz = 1 + Math.sin(t * 0.23) * 0.007;
-  return { x: lerp(sh.from.x, sh.to.x, blend) + dx, y: lerp(sh.from.y, sh.to.y, blend) + dy, z: lerp(sh.from.z, sh.to.z, blend) * dz };
+  let cam = { x: lerp(sh.from.x, sh.to.x, blend) + dx, y: lerp(sh.from.y, sh.to.y, blend) + dy, z: lerp(sh.from.z, sh.to.z, blend) * dz };
+  // Keep the signboard fully inside the frame: if the projected board would
+  // overflow any edge, zoom out just enough (position untouched, so actors and
+  // composition stay where the director placed them).
+  const geo = boardGeom(s, t);
+  if (geo) cam = fitBoardCam(cam, geo);
+  return cam;
+}
+
+type BoardGeo = { bx: number; by: number; hw: number; ht: number; hb: number };
+/** world-space board geometry: center, half-width, height above center (ropes), below center */
+function boardGeom(s: Scene, t: number): BoardGeo | null {
+  const st = s.state(t);
+  const b = st.board;
+  if (b && b.mount !== 'none') {
+    const s2 = b.mount === 'easel' ? EASEL_POS.s : BOARD_SHOP_POS.s;
+    const cx = b.mount === 'easel' ? EASEL_POS.x : BOARD_SHOP_POS.x;
+    const cy = b.mount === 'easel' ? EASEL_POS.y + 12 : BOARD_SHOP_POS.y;
+    return { bx: cx, by: cy, hw: 460 * s2, ht: 330 * s2, hb: 180 * s2 };
+  }
+  if (st.wsBoard) {
+    return { bx: WS_EASEL.x, by: WS_EASEL.y, hw: 460 * WS_EASEL.s, ht: 330 * WS_EASEL.s, hb: 180 * WS_EASEL.s };
+  }
+  return null;
+}
+
+/** max zoom such that the board fits inside the frame with margin M at cam (x,y) */
+function fitBoardCam(cam: Cam, g: BoardGeo): Cam {
+  const M = 12;
+  const z = cam.z;
+  const ux = g.bx - cam.x + g.hw;   // right-edge coefficient
+  const lix = g.hw + cam.x - g.bx;  // left-edge coefficient
+  const utop = g.ht + cam.y - g.by; // top-edge coefficient
+  const ubot = g.by - cam.y + g.hb; // bottom-edge coefficient
+  let maxZ = 1e9;
+  if (ux > 0.001) maxZ = Math.min(maxZ, (960 - M) / ux);
+  if (lix > 0.001) maxZ = Math.min(maxZ, (960 - M) / lix);
+  if (utop > 0.001) maxZ = Math.min(maxZ, (540 - M) / utop);
+  if (ubot > 0.001) maxZ = Math.min(maxZ, (540 - M) / ubot);
+  if (maxZ < z) return { ...cam, z: Math.max(0.4, maxZ) };
+  return cam;
 }
