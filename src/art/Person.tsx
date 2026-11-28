@@ -123,7 +123,7 @@ const SA: V2 = { x: sx * 0.62, y: SH + 8 + breathe * 0.3 };
   const sv = (k: number) => (rnd(k * 1.7 + seed) - 0.5) * 2;
   const shift = lerp(sv(sk), sv(sk + 1), smooth((sf - 0.78) / 0.22)) * idleAmt * (1 - sitT * 0.7) * (1 + kidK * 0.4);
   // fidget: occasional self-touch (scratch head / rub chin / touch shoulder)
-  const fidP = 7 + (seed % 1) * 3.5;
+  const fidP = 5.2 + (seed % 1) * 2.6;
   const fk = Math.floor((t + seed * 3) / fidP);
   const ft = t + seed * 3 - fk * fidP - 1.5 - rnd(fk + seed) * 2.5;
   const fid = ft >= 0 && ft < 2 ? Math.pow(Math.sin((ft / 2) * Math.PI), 0.6) : 0;
@@ -198,10 +198,16 @@ const SA: V2 = { x: sx * 0.62, y: SH + 8 + breathe * 0.3 };
     const tgt = fidKind === 0 ? { x: -6 + Math.sin(t * 11) * 5, y: -338 } : fidKind === 1 ? { x: 28, y: -266 + Math.sin(t * 9) * 2 } : { x: -sx * 0.3, y: SH + 6 };
     A = mixV(A, tgt, fid);
   }
+  // ambient hand life: arms never freeze — slow drifting micro-motion, breathing-linked
+  if (act === 'idle' || act === 'clasp' || act === 'rest') {
+    const dr = idleAmt * (1 - sitT * 0.5);
+    A = { x: A.x + (Math.sin(t * 0.83 + seed) * 4.5 + Math.sin(t * 1.9 + seed * 2) * 1.6) * dr, y: A.y + (Math.cos(t * 0.71 + seed * 1.3) * 3.4 + breathe * 0.8) * dr };
+    B = { x: B.x + (Math.sin(t * 0.67 + seed * 1.7) * 3.8 + Math.sin(t * 1.7 + seed) * 1.4) * dr, y: B.y + (Math.cos(t * 0.93 + seed * 0.7) * 3 + breathe * 0.8) * dr };
+  }
   // speech beats: hands emphasise the speaker's energy (only when the arms are free)
   if (bt > 0.05 && (act === 'idle' || act === 'clasp' || act === 'rest')) {
     A = { x: A.x + 26 * bt, y: A.y - 30 * bt + Math.sin(t * 5.3) * 6 * bt };
-    const expr = p.outfit === 'tania' || p.outfit === 'nabil' || kidK || p.outfit === 'woman' ? 1 : 0.35;
+    const expr = p.outfit === 'tania' || p.outfit === 'nabil' || kidK || p.outfit === 'woman' ? 1 : 0.6;
     const bb = Math.max(0, Math.sin(t * 3.3 + seed)) * bt * expr;
     B = { x: B.x + 24 * bb, y: B.y - 34 * bb };
   }
@@ -274,7 +280,7 @@ const SA: V2 = { x: sx * 0.62, y: SH + 8 + breathe * 0.3 };
   if (m === 'confused') tilt += 3 * mk;
   if (m === 'warm' || m === 'happy') tilt += 1.5 * mk;
   const nodV = p.nod ?? 0;
-  tilt += shift * 1.4 + Math.sin(t * 0.7 + seed) * 1.0 + nodV * 3 + listen * 2.2 + (p.talk > 0.05 ? Math.sin(t * 3.1 + seed) * 2.2 * bt : 0);
+  tilt += shift * 1.4 + Math.sin(t * 0.7 + seed) * 1.0 + Math.sin(t * 0.43 + seed * 2.1) * 1.5 * idleAmt + nodV * 3 + listen * 2.2 + (p.talk > 0.05 ? Math.sin(t * 3.1 + seed) * 2.2 * bt : 0);
   const talk = clamp(p.talk, 0, 1);
   const tf = 0.35 + 0.65 * Math.abs(Math.sin(t * 13.7 + st.blink));
   const mouthOpen = talk > 0.04 ? clamp(talk * 1.25 * tf, 0, 1) : 0;
@@ -282,7 +288,7 @@ const SA: V2 = { x: sx * 0.62, y: SH + 8 + breathe * 0.3 };
   // head follows the walk bounce with a slight lag (follow-through, never rigid)
   const headY = -304 + breathe * 0.6 + bob * 0.28 + (m === 'sad' ? 5 * mk : 0) + nodV * 6 + bt * 2.5 - (m === 'surprised' ? 4 * pop : 0) + fid * (fidKind === 0 ? 3 : 0);
   // whole-upper-body offsets: weight shift, bounce, recoil, lean
-  const lean = walkAmp * 3.5 + shift * 1.6 + listen * 1.6 + (m === 'sad' ? 3.2 * mk : 0) + (m === 'annoyed' ? 1.5 * mk : 0) - (m === 'surprised' ? 7 * pop : 0) + bt * 1.2;
+  const lean = walkAmp * 3.5 + Math.sin(t * 0.55 + seed) * 0.9 * idleAmt + shift * 1.6 + listen * 1.6 + (m === 'sad' ? 3.2 * mk : 0) + (m === 'annoyed' ? 1.5 * mk : 0) - (m === 'surprised' ? 7 * pop : 0) + bt * 1.2;
   const bodyX = shift * 7 + (m === 'surprised' ? -6 * pop : 0);
   const bodyY = bob - (m === 'surprised' ? 10 * pop : m === 'happy' || m === 'warm' ? 3 * pop : 0) - (kidK && p.speed < 20 ? Math.abs(Math.sin(t * 2.6 + seed)) * 2 : 0);
   const sitOff = 60 * sitT;

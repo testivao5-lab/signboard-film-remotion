@@ -49,3 +49,6 @@ Lip-sync: শুধু quoted dialogue-তে, শুধু যে চরিত�
 - **SFX much quieter**: whole foley/ambience bed scaled down (master gain 0.45) + `SFX_VOLUME` 0.6 → effective peak ≈ **-35 dBFS** (was ≈ -23 dBFS). Narration stays completely dominant; SFX is present but never annoying.
 - **Motion upgrades** (`src/art/Person.tsx`): walk bounce now carries through the head with follow-through lag, torso gets a walking vertical bob, saree hem swings with the walk phase — more secondary action, still deterministic.
 - **Lip-sync mapping audit**: every quoted line's speaker (`SPEAK` table) re-checked against the script — all 52 quoted speech windows drive the correct character's mouth.
+
+## v3 — real acoustic sync audit
+`lines.json` was re-derived from the audio itself (forced alignment + pause-snapping + per-line CTC verification) — see `docs/SYNC_AUDIT_v3.md`. The old timeline was up to ~34 s ahead of the narration in the first half; scenes, SFX and lip-sync windows are now locked to the new line times. Added ambient hand/head/body life for every character. Tools: `tools/sync/`.
