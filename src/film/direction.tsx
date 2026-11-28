@@ -269,16 +269,21 @@ const L1: Scene = {
   state: (t) => ({ board: { mount: 'easel', spec: B1 }, teaOpen: prog(t, ls(0, 1), le(1, -1)), bookOpen: 0 }),
   actors: [
     { id: 'jalal', outfit: 'jalal', s: 0.92, keys: [
-      { t: 0, x: 560, y: 772, face: 1, act: 'idle', mood: 'neutral', look: V(1000, 560), hold: 'brush' },
-      { t: 0.3, x: 905, dur: 8.2 },
-      { t: 2.8, look: V(1450, 640) },
-      { t: 5.2, look: V(1750, 520) },
-      { t: 8.4, look: BOARD_E, act: 'hold-brush' },
-      { t: ls(0, 10.3), act: 'idle', look: V(1000, 800) },
-      { t: ls(1), mood: 'warm', act: 'hold-brush', look: BOARD_E },
-      { t: ls(2), act: 'brush', aim: V(990, 610) },
-      { t: ls(2, 4.5), act: 'hold-brush', x: 905, y: 772 },
-      { t: ls(2, 5), x: 925, dur: 1.4 },
+      // OPENING: walk in from off-screen left during line 0, glance around the lane,
+      // settle at the board with the brush — never a frozen or popped-in start.
+      { t: 0, x: -170, y: 772, face: 1, act: 'idle', mood: 'neutral', look: BOARD_E, hold: 'brush' },
+      { t: 0.4, x: 830, dur: 7.6 },
+      { t: 2.0, look: V(1500, 640) },
+      { t: 4.4, look: V(350, 640) },
+      { t: 6.8, look: BOARD_E },
+      { t: 8.0, act: 'hold-brush', mood: 'warm' },
+      { t: ls(1), look: BOARD_E },
+      // storyboard SH02: final paint stroke, step back, inspect, wipe dry paint from finger
+      { t: ls(2), act: 'brush', aim: V(1105, 590) },
+      { t: ls(2, 3.4), act: 'hold-brush', x: 870, dur: 1.5 },
+      { t: ls(2, 5.2), act: 'wipe', aim: V(905, 700) },
+      { t: ls(2, 6.3), act: 'hold-brush', look: BOARD_E },
+      { t: ls(2, 8), look: V(920, 700) },
       { t: ls(3), look: V(1560, 560) },
       { t: ls(5), mood: 'confused' },
       { t: ls(6), act: 'present', mood: 'warm', look: V(1560, 560) },
@@ -294,7 +299,9 @@ const L1: Scene = {
       { t: ls(3, -3.5), x: 2200, op: 1, odur: 0.1 },
       { t: ls(3, -3), x: 1570, y: 812, dur: 4.2 },
       { t: ls(3, 1.2), look: BOARD_E },
+      { t: ls(4), mood: 'confused', act: 'chin' }, // squints, tries to read the board
       { t: ls(5), look: V(1300, 520) },
+      { t: ls(6), mood: 'neutral' }, // hears Jalal's answer
       { t: ls(7), act: 'chin', mood: 'confused', look: BOARD_E },
       { t: ls(7, 3.5), act: 'idle', mood: 'neutral', look: V(1300, 520) },
       { t: ls(8), face: 1, x: 1570, look: null },
@@ -633,11 +640,14 @@ const L4: Scene = {
       { t: ls(124), mood: 'warm', look: V(2100, 780) },
       { t: ls(125, 2), look: V(2300, 780) },
     ] },
-    { id: 'woman', outfit: 'woman', s: 0.98, keys: [
-      { t: 0, x: 2175, y: 884, face: 1, op: 0 },
-      { t: ls(125, 0.2), op: 1, odur: 0.15 },
-      { t: ls(125, 0.4), x: 2400, y: 840, dur: 3.2, look: null },
-      { t: ls(125, 3.4), op: 0, odur: 0.6 },
+    // the woman rides in the rickshaw (drawn + lip-synced by the Rickshaw prop, her
+    // speech = line 123). She only becomes this standing actor when she steps down at
+    // line 125 — same spot/scale as the rickshaw passenger, so the crossfade is seamless.
+    { id: 'woman', outfit: 'woman', s: 0.8, keys: [
+      { t: 0, x: 2149, y: 894, face: 1, op: 0 },
+      { t: ls(125, 0.12), op: 1, odur: 0.35 },
+      { t: ls(125, 0.5), x: 2400, y: 890, dur: 3.0, look: null },
+      { t: ls(125, 3.8), op: 0, odur: 0.5 },
     ] },
   ],
 };

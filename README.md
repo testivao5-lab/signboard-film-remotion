@@ -36,3 +36,11 @@ Lip-sync: শুধু quoted dialogue-তে, শুধু যে চরিত�
 - **Conversation layer** (`peopleAt` in `src/film/direction.tsx`): speaker faces listener, listener looks at / faces the speaker, nods, glances away; speech-energy driven hand beats.
 - **Opening**: Jalal now walks in, looks around the lane, then settles at the board (no frozen start). Passers-by, dust, fireflies, light shafts, handheld camera drift.
 - **SFX** (`tools/build_sfx.ts` → `public/sfx.mp3`): footsteps, brush, cloth, paper, books, sit, rickshaw bell, ducks, crickets, murmur… all derived from the animation timeline and kept ≈ -22 dBFS peak. Rebuild: `npx tsx tools/build_sfx.ts && python3 tools/encode_sfx.py`.
+
+## v2.2 — audit & fix notes (audio-sync hard pass)
+- **Full waveform re-audit**: every one of the 173 narration lines re-validated against the actual `public/narration.wav` envelope (speech centroid + window coverage). All line windows sit on the real speech; no scene runs ahead of or behind the audio.
+- **Rickshaw woman sync fix** (scene L4): the woman was invisible while her own question played (line 123) and a duplicate, wrongly-scaled copy popped in two lines late (line 125). Now she rides in the rickshaw (lip-synced by the `Rickshaw` prop) and crossfades seamlessly into the standing actor exactly when she steps down at line 125 — same spot, same scale, no duplicate.
+- **Opening life**: Jalal now enters from off-screen left during line 0, glances along the lane, and settles at the board with a purposeful paint-stroke / step-back / finger-wipe beat (per storyboard SH01–SH02) — no frozen or popped-in start. The passing man squints at the board while trying to read it (SH03–SH04).
+- **SFX much quieter**: whole foley/ambience bed scaled down (master gain 0.45) + `SFX_VOLUME` 0.6 → effective peak ≈ **-35 dBFS** (was ≈ -23 dBFS). Narration stays completely dominant; SFX is present but never annoying.
+- **Motion upgrades** (`src/art/Person.tsx`): walk bounce now carries through the head with follow-through lag, torso gets a walking vertical bob, saree hem swings with the walk phase — more secondary action, still deterministic.
+- **Lip-sync mapping audit**: every quoted line's speaker (`SPEAK` table) re-checked against the script — all 52 quoted speech windows drive the correct character's mouth.

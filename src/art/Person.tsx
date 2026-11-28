@@ -279,7 +279,8 @@ const SA: V2 = { x: sx * 0.62, y: SH + 8 + breathe * 0.3 };
   const tf = 0.35 + 0.65 * Math.abs(Math.sin(t * 13.7 + st.blink));
   const mouthOpen = talk > 0.04 ? clamp(talk * 1.25 * tf, 0, 1) : 0;
   const hs = st.head;
-  const headY = -304 + breathe * 0.6 + (m === 'sad' ? 5 * mk : 0) + nodV * 6 + bt * 2.5 - (m === 'surprised' ? 4 * pop : 0) + fid * (fidKind === 0 ? 3 : 0);
+  // head follows the walk bounce with a slight lag (follow-through, never rigid)
+  const headY = -304 + breathe * 0.6 + bob * 0.28 + (m === 'sad' ? 5 * mk : 0) + nodV * 6 + bt * 2.5 - (m === 'surprised' ? 4 * pop : 0) + fid * (fidKind === 0 ? 3 : 0);
   // whole-upper-body offsets: weight shift, bounce, recoil, lean
   const lean = walkAmp * 3.5 + shift * 1.6 + listen * 1.6 + (m === 'sad' ? 3.2 * mk : 0) + (m === 'annoyed' ? 1.5 * mk : 0) - (m === 'surprised' ? 7 * pop : 0) + bt * 1.2;
   const bodyX = shift * 7 + (m === 'surprised' ? -6 * pop : 0);
@@ -349,7 +350,7 @@ const SA: V2 = { x: sx * 0.62, y: SH + 8 + breathe * 0.3 };
         <path d={`M${-st.ww - 6} ${hipY - 10} L${st.ww + 6} ${hipY - 10} L${st.ww + 88} -50 L${st.ww + 88} -8 L${-st.ww - 4} -4 Z`} fill={`url(#ck-${id})`} />
       )}
       {!p.seated && st.bottom === 'saree' && (
-        <path d={`M${-st.ww - 4} ${HIP - 10} L${st.ww + 4} ${HIP - 10} L${st.ww + 14} -${kidLegs ? 82 : 22} L${-st.ww - 14} -${kidLegs ? 82 : 22} Z`} fill={st.bc} />
+        <path d={`M${-st.ww - 4} ${HIP - 10} L${st.ww + 4} ${HIP - 10} L${st.ww + 14 + Math.sin(ph) * 6 * walkAmp} -${kidLegs ? 82 : 22} L${-st.ww - 14 + Math.sin(ph + 2.4) * 6 * walkAmp} -${kidLegs ? 82 : 22} Z`} fill={st.bc} />
       )}
       {!p.seated && st.bottom === 'shorts' && (
         <path d={`M${-st.ww - 2} ${HIP - 8} L${st.ww + 2} ${HIP - 8} L${st.ww + 6} -96 L${-st.ww - 6} -96 Z`} fill={st.bc} />
@@ -357,7 +358,7 @@ const SA: V2 = { x: sx * 0.62, y: SH + 8 + breathe * 0.3 };
 
       <g transform={`translate(${bodyX} ${sitOff + bodyY}) rotate(${lean} 0 ${lerp(HIP, -96, sitT)})`}>
       {/* torso */}
-      <g transform={`translate(${sway * 0.2} ${SH}) scale(${1 + (breathScale - 1) * 0.5} ${breathScale}) translate(0 ${-SH})`}>
+      <g transform={`translate(${sway * 0.2} ${SH + bob * 0.35}) scale(${1 + (breathScale - 1) * 0.5} ${breathScale}) translate(0 ${-SH})`}>
         <path
           d={`M${-sx} ${SH + 6} Q${-sx - 4} ${SH - 6} ${-sx + 14} ${SH - 8} L${sx - 14} ${SH - 8} Q${sx + 4} ${SH - 6} ${sx} ${SH + 6} L${st.ww + 3} ${HIP + 2} Q0 ${HIP + 12} ${-st.ww - 3} ${HIP + 2} Z`}
           fill={st.top}

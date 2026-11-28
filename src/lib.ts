@@ -18,8 +18,9 @@ export type Line = {
 export const LINES = lines as Line[];
 export const AUDIO_SEC = 857.26;
 export const TAIL_SEC = 3.2;
-/** SFX/ambience bed level (the bed itself is already mixed very low) */
-export const SFX_VOLUME = 1;
+/** SFX/ambience bed level (the bed itself is already mixed very low; kept far
+ *  below the narration so foley never fights the voice — v2.2: much quieter) */
+export const SFX_VOLUME = 0.6;
 export const DURATION = Math.ceil((AUDIO_SEC + TAIL_SEC) * FPS);
 
 /** seconds: start of narration line k (+ offset) */

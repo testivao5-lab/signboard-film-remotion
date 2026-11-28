@@ -127,7 +127,11 @@ const main = async () => {
   // shutter rattle when the tea stall opens (scene L1)
   { const t0 = L(0).start + 1; const f = lp(0.5); add(t0, 3.2, (t) => (f(rn()) - rn() * 0.3) * (Math.sin(t * 2 * Math.PI * 17) > 0 ? 1 : 0.3) * Math.sin((t / 3.2) * Math.PI), 0.02); }
 
-  // ---- master: gentle safety limiter, 16-bit wav ----------------------------------------------
+  // ---- master: v2.2 — scale the whole bed down (foley must sit well under the
+  // narration; the old mix peaked ~-23 dBFS and read as annoying), then a gentle
+  // safety limiter, 16-bit wav ----------------------------------------------
+  const SFX_MASTER_GAIN = 0.45;
+  for (let i = 0; i < buf.length; i++) buf[i] *= SFX_MASTER_GAIN;
   let pk = 0; for (let i = 0; i < buf.length; i++) pk = Math.max(pk, Math.abs(buf[i]));
   console.log('peak', pk.toFixed(3), `(${(20 * Math.log10(pk)).toFixed(1)} dBFS)`);
   const out = Buffer.alloc(44 + buf.length * 2);
